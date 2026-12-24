@@ -1,0 +1,20 @@
+# Opens a pull request when something Pathflow is built with has an update. Nothing changes until it is merged.
+version: 2
+updates:
+  # The tools the release pipeline runs. They are locked to exact commits, so GitHub never sends security alerts for them.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      build-tools:
+        patterns: ["*"]
+
+  # The Dalamud SDK and the test libraries.
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      test-libraries:
+        patterns: ["xunit*", "Microsoft.NET.Test.Sdk"]
