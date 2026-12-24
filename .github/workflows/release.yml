@@ -1,23 +1,46 @@
 # Push a tag such as v1.0.1 to build, test and publish that version.
+#
+# Security: only a version tag pushed to this repository starts this. Don't add pull request triggers here, as those
+# can run code from forks. Test and build run other people's packages, so they only get a read-only token. Publish can
+# write, so it runs nothing but our own script and GitHub's tools. Actions are pinned to exact commits because tags can
+# be moved.
 name: Release
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release
 
 jobs:
-  release:
+  test:
     runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test Pathflow.Tests
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     env:
       TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
-      - uses: actions/setup-dotnet@v4
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
 
@@ -27,14 +50,41 @@ jobs:
           Expand-Archive dalamud.zip "$env:APPDATA/XIVLauncher/addon/Hooks/dev"
           Remove-Item dalamud.zip
 
-      - name: Test
-        run: dotnet test Pathflow.Tests
-
+      # Locked mode refuses any package that differs from the ones recorded in packages.lock.json.
       - name: Build
-        run: dotnet build Pathflow -c Release "-p:Version=$($env:TAG.TrimStart('v')).0"
+        run: dotnet build Pathflow -c Release "-p:Version=$($env:TAG.TrimStart('v')).0" -p:RestoreLockedMode=true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: Pathflow/bin/Release/Pathflow/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: Pathflow/bin/Release/Pathflow
 
       - name: Publish release
-        run: gh release create $env:TAG Pathflow/bin/Release/Pathflow/latest.zip --title $env:TAG --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:TAG Pathflow/bin/Release/Pathflow/latest.zip --verify-tag --title $env:TAG --generate-notes
 
       - name: Offer the update
         run: |
