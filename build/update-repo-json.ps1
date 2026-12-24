@@ -14,6 +14,7 @@ $entry = [ordered]@{
     ApplicableVersion   = $manifest.ApplicableVersion
     DalamudApiLevel     = $manifest.DalamudApiLevel
     RepoUrl             = $manifest.RepoUrl
+    IconUrl             = $manifest.IconUrl
     Tags                = $manifest.Tags
     LastUpdate          = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     IsHide              = $false
