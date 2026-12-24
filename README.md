@@ -1,3 +1,5 @@
+<img src="images/icon.png" alt="Pathflow icon" width="128">
+
 # Pathflow
 
 Make smooth, moving camera shots in Final Fantasy XIV's Group Pose (GPose). Drop a few points, and your camera glides
