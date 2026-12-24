@@ -3,7 +3,7 @@
     "Author": "Samm",
     "Name": "Pathflow",
     "InternalName": "Pathflow",
-    "AssemblyVersion": "1.1.0.0",
+    "AssemblyVersion": "1.1.1.0",
     "Punchline": "Camera paths for GPose.",
     "Description": "Draw a camera path in GPose, reshape it live and look through it as it plays. Works alongside Brio.",
     "ApplicableVersion": "any",
@@ -14,11 +14,11 @@
       "gpose",
       "camera"
     ],
-    "LastUpdate": 1798145862,
+    "LastUpdate": 1798148574,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/sammFFX/Pathflow/releases/download/v1.1.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/sammFFX/Pathflow/releases/download/v1.1.0/latest.zip",
-    "DownloadLinkTesting": "https://github.com/sammFFX/Pathflow/releases/download/v1.1.0/latest.zip"
+    "DownloadLinkInstall": "https://github.com/sammFFX/Pathflow/releases/download/v1.1.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/sammFFX/Pathflow/releases/download/v1.1.1/latest.zip",
+    "DownloadLinkTesting": "https://github.com/sammFFX/Pathflow/releases/download/v1.1.1/latest.zip"
   }
 ]
