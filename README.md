@@ -1,60 +1,58 @@
 # Pathflow
 
-Draw a camera path in GPose, reshape it live and look through it as it plays. Works alongside an unmodified Brio.
+Make smooth, moving camera shots in Final Fantasy XIV's Group Pose (GPose). Drop a few points, and your camera glides
+between them.
 
-`/pathflow` opens the editor. `/pathflow play` plays the selected camera, `/pathflow shots` plays the shot list and
-`/pathflow stop` stops.
+> This is a vibe coded project I built with Claude for myself. If you want to use it, please feel free, but do so knowing
+> that AI has limitations.
+
+## Before you start
+
+You need to start the game with [XIVLauncher](https://goatcorp.github.io/), which is what makes plugins work. If you
+already use plugins, you're ready.
+
+You don't need Brio, but Pathflow works alongside it.
 
 ## Install
 
-1. In game, open `/xlsettings` and go to **Experimental**.
-2. Under **Custom Plugin Repositories**, paste this link, click **+**, then save:
-   `https://raw.githubusercontent.com/sammFFX/Pathflow/main/repo.json`
-3. Open `/xlplugins`, search for **Pathflow** and install it.
+You only need to do this once.
 
-## Make your first path
+**1. Copy this link:**
 
-1. Enter GPose and run `/pathflow`.
-2. Move your camera to where the shot starts and click **Drop first point here**.
-3. Move somewhere else and drop another point.
-4. Tick **Look through path camera** and press **Play**.
-
-Click a numbered dot in the world to move that point, and drag its green dots to bend the curve. Use the **Shots** tab to
-cut between several cameras. If you use Brio, select its default camera before looking through a path.
-
-## Path files
-
-Saved paths are JSON files, one per path with all its cameras and shots, in the plugin's `Paths` folder (**My paths** > **Show files**). To share a
-path, send the file or use **Copy my path**. Files dropped into the folder appear in the list.
-
-## IPC
-
-Call everything on the framework thread and in the usual Dalamud way, for example:
-
-```csharp
-var play = pluginInterface.GetIpcSubscriber<bool, int>("Pathflow.Play");
-var result = play.InvokeFunc(true);
+```
+https://raw.githubusercontent.com/sammFFX/Pathflow/main/repo.json
 ```
 
-| Name | Signature | What it does |
-| --- | --- | --- |
-| `Pathflow.ApiVersion` | `() -> (int breaking, int feature)` | Currently `(1, 1)` |
-| `Pathflow.GetSavedPaths` | `() -> string[]` | Names of saved paths |
-| `Pathflow.LoadSaved` | `(string name, bool atCharacter) -> int` | Loads a saved path |
-| `Pathflow.LoadJson` | `(string json, bool atCharacter) -> int` | Loads a path from file contents |
-| `Pathflow.GetPathJson` | `() -> string` | The current path, or an empty string |
-| `Pathflow.GetCameras` | `() -> string[]` | Names of the cameras in the current path (since 1.1) |
-| `Pathflow.Play` | `(bool lookThrough) -> int` | Plays the selected camera; `true` also moves the game camera |
-| `Pathflow.PlayCamera` | `(int index, bool lookThrough) -> int` | Selects a camera and plays it (since 1.1) |
-| `Pathflow.PlayShots` | `(bool lookThrough) -> int` | Plays the shot list (since 1.1) |
-| `Pathflow.Pause` | `() -> int` | Pauses, keeping the camera where it is |
-| `Pathflow.Stop` | `() -> int` | Stops and releases the camera |
-| `Pathflow.Seek` | `(float seconds) -> int` | Jumps to a time |
-| `Pathflow.GetState` | `() -> (bool hasPath, bool playing, bool lookingThrough, float time, float duration)` | Current state |
+**2. Add it to your plugin settings**
 
-With `atCharacter`, the path is placed around the GPose target, or the player if there isn't one.
+- In game, type `/xlsettings` in chat and press Enter.
+- Open the **Experimental** tab.
+- Scroll down to **Custom Plugin Repositories**.
+- Paste the link into the empty box and click the **+** button next to it.
+- Click the **save** button at the bottom of the window.
 
-Events: `Pathflow.Initialized` and `Pathflow.Disposing` (no arguments), and `Pathflow.PlaybackChanged` (`bool playing`).
+**3. Install Pathflow**
 
-Results: `0` success, `1` not in GPose, `2` no path, `3` invalid data, `4` not found, `5` not on the framework thread,
-`6` failed (see the log). From another thread, `GetPathJson` returns an empty string and `GetState` returns defaults.
+- Type `/xlplugins` in chat and press Enter.
+- Search for **Pathflow**.
+- Click it, then click **Install**.
+
+**4. Open it**
+
+- Type `/gpose` to enter Group Pose.
+- Type `/pathflow`. The window that opens walks you through your first shot.
+
+## Updating
+
+New versions show up in `/xlplugins`, the same as your other plugins.
+
+## Something not working?
+
+- **Pathflow isn't in the list:** check that you copied the whole link, clicked **+** and saved. Then close and reopen
+  `/xlplugins`.
+- **It says to enter GPose:** Pathflow only works in Group Pose. Type `/gpose` first.
+- **The camera won't follow the path:** if you use Brio, select its default camera and stop any cutscene.
+
+Still stuck? [Open an issue](https://github.com/sammFFX/Pathflow/issues) and say what you tried.
+
+Only install Pathflow using the link on this page. Copies from anywhere else may not be safe.
