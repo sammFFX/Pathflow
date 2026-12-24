@@ -1,0 +1,9 @@
+{
+  "Author": "Samm",
+  "Name": "Pathflow",
+  "Punchline": "Camera paths for GPose.",
+  "Description": "Draw a camera path in GPose, reshape it live and look through it as it plays. Works alongside Brio.",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/sammFFX/Pathflow",
+  "Tags": [ "gpose", "camera" ]
+}

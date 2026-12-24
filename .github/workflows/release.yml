@@ -1,0 +1,46 @@
+# Push a tag such as v1.0.1 to build, test and publish that version.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download Dalamud
+        run: |
+          Invoke-WebRequest https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive dalamud.zip "$env:APPDATA/XIVLauncher/addon/Hooks/dev"
+          Remove-Item dalamud.zip
+
+      - name: Test
+        run: dotnet test Pathflow.Tests
+
+      - name: Build
+        run: dotnet build Pathflow -c Release "-p:Version=$($env:TAG.TrimStart('v')).0"
+
+      - name: Publish release
+        run: gh release create $env:TAG Pathflow/bin/Release/Pathflow/latest.zip --title $env:TAG --generate-notes
+
+      - name: Offer the update
+        run: |
+          ./build/update-repo-json.ps1
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add repo.json
+          git commit -m "Offer $env:TAG in repo.json"
+          git push origin HEAD:main

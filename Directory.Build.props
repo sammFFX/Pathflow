@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Keeps folder names from whoever built it out of the compiled files. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Pathflow.Core/Pathflow.Core.csproj" />
+  <Project Path="Pathflow.Tests/Pathflow.Tests.csproj" />
+  <Project Path="Pathflow/Pathflow.csproj" />
+</Solution>
