@@ -13,6 +13,7 @@ public enum PlayMode { Camera, Shots }
 /// <summary>The project being edited, what is selected, and playback. Shared by the window and the overlay.</summary>
 public sealed class PathEditor
 {
+    private readonly Configuration configuration;
     private readonly Playback cameraPlayback = new() { Loop = true };
     private readonly Playback shotPlayback = new();
 
@@ -40,7 +41,11 @@ public sealed class PathEditor
     public bool ShowOverlay { get; set; } = true;
     public bool RotateGizmo { get; set; }
 
-    public PathEditor() => Camera = Project.Cameras[0];
+    public PathEditor(Configuration configuration)
+    {
+        this.configuration = configuration;
+        Camera = Project.Cameras[0];
+    }
 
     public Playback PlaybackFor(PlayMode mode) => mode == PlayMode.Shots ? shotPlayback : cameraPlayback;
 
@@ -145,6 +150,27 @@ public sealed class PathEditor
         SetMode(mode);
         if (Duration > 0)
             Playback.Play(Duration);
+    }
+
+    /// <summary>What the Play button does: plays, and looks through the path camera unless the user has turned that off.</summary>
+    public void PlayAsUser(PlayMode mode)
+    {
+        Play(mode);
+        if (Playback.Playing)
+            Riding = !configuration.KeepOwnCamera;
+    }
+
+    /// <summary>What the hotkey does: stops if anything is going on, otherwise plays whatever was used last.</summary>
+    public void Toggle()
+    {
+        if (Playback.Playing || Riding)
+        {
+            Stop();
+            return;
+        }
+
+        var other = Mode == PlayMode.Camera ? PlayMode.Shots : PlayMode.Camera;
+        PlayAsUser(DurationOf(Mode) > 0 ? Mode : other);
     }
 
     public void Stop()

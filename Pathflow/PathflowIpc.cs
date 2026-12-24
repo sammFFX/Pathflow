@@ -21,7 +21,7 @@ public enum IpcResult
     Failed = 6,
 }
 
-/// <summary>Lets other plugins load and play paths. Documented in README.md.</summary>
+/// <summary>Lets other plugins load and play paths. Documented in docs/IPC.md.</summary>
 public sealed class PathflowIpc : IDisposable
 {
     private const string Prefix = "Pathflow.";

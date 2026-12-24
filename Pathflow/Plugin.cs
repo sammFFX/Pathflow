@@ -16,7 +16,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IPluginLog log;
 
     private readonly CameraDriver driver;
-    private readonly PathEditor editor = new();
+    private readonly PathEditor editor;
+    private readonly HotkeyService hotkeys;
     private readonly PathStore store;
     private readonly PathflowIpc ipc;
     private readonly EditorWindow window;
@@ -26,16 +27,23 @@ public sealed class Plugin : IDalamudPlugin
     private string? error;
 
     public Plugin(IDalamudPluginInterface pluginInterface, ICommandManager commands, IFramework framework,
-        IClientState clientState, ITargetManager targets, IObjectTable objects, IGameInteropProvider interop, IPluginLog log)
+        IClientState clientState, ITargetManager targets, IObjectTable objects, IKeyState keys, IGameInteropProvider interop, IPluginLog log)
     {
         this.pluginInterface = pluginInterface;
         this.commands = commands;
         this.framework = framework;
         this.clientState = clientState;
         this.log = log;
+        var configuration = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        void Save() => pluginInterface.SavePluginConfig(configuration);
+
+        Ui.Initialize(() => pluginInterface.UiBuilder.IconFontHandle.Push());
+        editor = new PathEditor(configuration);
+        hotkeys = new HotkeyService(keys, configuration, Save);
         driver = new CameraDriver(interop, log);
         store = new PathStore(editor, pluginInterface.GetPluginConfigDirectory(), clientState, targets, objects, log);
-        window = new EditorWindow(editor, store, new SavedPathsPanel(editor, store, log), new ShotsPanel(editor));
+        window = new EditorWindow(editor, store, new SavedPathsPanel(editor, store, log), new ShotsPanel(editor),
+            new SettingsPanel(configuration, hotkeys, Save));
         overlay = new WorldOverlay(editor);
 
         commands.AddHandler(Command, new CommandInfo(OnCommand)
@@ -45,7 +53,7 @@ public sealed class Plugin : IDalamudPlugin
         framework.Update += OnUpdate;
         pluginInterface.UiBuilder.Draw += Draw;
         pluginInterface.UiBuilder.OpenMainUi += window.Toggle;
-        pluginInterface.UiBuilder.OpenConfigUi += window.Toggle; // no separate settings yet
+        pluginInterface.UiBuilder.OpenConfigUi += window.OpenSettings;
         pluginInterface.UiBuilder.DisableGposeUiHide = true;
         ipc = new PathflowIpc(pluginInterface, framework, clientState, log, editor, store);
     }
@@ -54,7 +62,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         pluginInterface.UiBuilder.Draw -= Draw;
         pluginInterface.UiBuilder.OpenMainUi -= window.Toggle;
-        pluginInterface.UiBuilder.OpenConfigUi -= window.Toggle;
+        pluginInterface.UiBuilder.OpenConfigUi -= window.OpenSettings;
         framework.Update -= OnUpdate;
         commands.RemoveHandler(Command);
         ipc.Dispose();
@@ -91,6 +99,16 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnUpdate(IFramework _)
     {
+        try
+        {
+            if (hotkeys.Update() && clientState.IsGPosing)
+                editor.Toggle();
+        }
+        catch (Exception exception)
+        {
+            log.Error(exception, "Hotkey failed");
+        }
+
         UpdateCamera();
 
         try

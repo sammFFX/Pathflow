@@ -1,98 +1,99 @@
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Pathflow.Core;
 
 namespace Pathflow;
 
-public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsPanel savedPaths, ShotsPanel shots)
+public enum Tab { Edit, Shots, Paths, Settings }
+
+/// <summary>The plugin's window, and its Edit tab.</summary>
+public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsPanel savedPaths, ShotsPanel shots,
+    SettingsPanel settings)
 {
+    private readonly TransportBar transport = new(editor);
     private bool open;
     private string? moveProblem;
     private string newName = string.Empty;
 
     public bool IsOpen => open;
+    public Tab Tab { get; set; }
 
     public void Toggle() => open = !open;
 
+    public void OpenSettings()
+    {
+        open = true;
+        Tab = Tab.Settings;
+    }
+
     public void Draw(bool inGPose, bool overridden, string? error)
     {
-        ImGui.SetNextWindowSize(new Vector2(430, 620), ImGuiCond.FirstUseEver);
-        if (ImGui.Begin("Pathflow", ref open))
+        using var theme = Ui.Theme();
+        ImGui.SetNextWindowSize(new Vector2(460, 720) * Ui.Scale, ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(420, 380) * Ui.Scale, new Vector2(900, 2000) * Ui.Scale);
+        if (ImGui.Begin("Pathflow", ref open, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
-            if (error != null)
-                ImGui.TextWrapped(error);
+            Tab = (Tab)Ui.Segments("tabs", (int)Tab, -1, ("Edit", FontAwesomeIcon.BezierCurve), ("Shots", FontAwesomeIcon.Film),
+                ("My paths", FontAwesomeIcon.FolderOpen), ("Settings", FontAwesomeIcon.Cog));
 
-            if (inGPose)
-                DrawTabs(overridden);
-            else
-                ImGui.TextWrapped("Enter GPose to edit and play paths.");
+            if (error != null)
+                Ui.Banner(error, Ui.Danger, FontAwesomeIcon.ExclamationTriangle);
+            if (overridden)
+                Ui.Banner("Another plugin is moving the camera. In Brio, select the default camera and stop any cutscene.", Ui.Warning,
+                    FontAwesomeIcon.ExclamationTriangle);
+
+            var usable = inGPose || Tab == Tab.Settings;
+            var hasTransport = usable && (Tab == Tab.Edit && editor.Compiled is { Duration: > 0 } || Tab == Tab.Shots && editor.Project.Shots.Count > 0);
+            var footer = hasTransport ? TransportBar.Height + ImGui.GetStyle().ItemSpacing.Y : 0;
+
+            // Each tab gets its own scrolling area, so it remembers its place.
+            if (ImGui.BeginChild($"body{Tab}", new Vector2(0, -footer)))
+            {
+                if (usable)
+                    DrawTab();
+                else
+                    Ui.Banner("Pathflow works in Group Pose. Type /gpose to enter it, then come back here.", Ui.Accent, FontAwesomeIcon.Camera);
+            }
+            ImGui.EndChild();
+
+            if (hasTransport)
+                transport.Draw(Tab == Tab.Shots ? PlayMode.Shots : PlayMode.Camera);
         }
         ImGui.End();
     }
 
-    private void DrawTabs(bool overridden)
+    private void DrawTab()
     {
-        if (!ImGui.BeginTabBar("tabs"))
-            return;
-
-        if (ImGui.BeginTabItem("Edit"))
+        switch (Tab)
         {
-            DrawEditor(overridden);
-            ImGui.EndTabItem();
+            case Tab.Shots: shots.Draw(); break;
+            case Tab.Paths: savedPaths.Draw(); break;
+            case Tab.Settings: settings.Draw(); break;
+            default: DrawEditor(); break;
         }
-
-        if (ImGui.BeginTabItem("Shots"))
-        {
-            shots.Draw(overridden);
-            ImGui.EndTabItem();
-        }
-
-        if (ImGui.BeginTabItem("My paths"))
-        {
-            savedPaths.Draw();
-            ImGui.EndTabItem();
-        }
-
-        ImGui.EndTabBar();
     }
 
-    private void DrawEditor(bool overridden)
+    private void DrawEditor()
     {
         if (store.IsFromAnotherZone)
-            ImGui.TextWrapped("This path was made in another zone, so it may be far away. Use \"Move everything to character\" to bring it here.");
+            Ui.Banner("This path was made in another zone, so it may be far away. \"Move to character\" below brings it here.", Ui.Warning,
+                FontAwesomeIcon.MapMarkerAlt);
 
         // One camera is all a beginner needs, so the choice only appears once there is a path.
         if (editor.Path.Points.Count > 1 || editor.Project.Cameras.Count > 1)
-        {
             DrawCameras();
-            ImGui.Separator();
-        }
 
         DrawAddPoint();
-
-        // Nothing else is useful until there is a path to play.
-        if (editor.Compiled is { Duration: > 0 })
-        {
-            ImGui.Separator();
-            Ui.PlaybackControls(editor, PlayMode.Camera, overridden);
-            var show = editor.ShowOverlay;
-            if (ImGui.Checkbox("Show paths in the world", ref show))
-                editor.ShowOverlay = show;
-            ImGui.Separator();
-            DrawTiming();
-        }
-
-        ImGui.Separator();
-        DrawPoints();
+        if (editor.Path.Points.Count > 0)
+            DrawPoints();
         if (editor.SelectedPoint is { } point)
-        {
-            ImGui.Separator();
             DrawSelected(point);
-        }
-
+        if (editor.Compiled is { Duration: > 0 })
+            DrawTiming();
         if (editor.Project.HasPoints)
-            DrawMovePath();
+            DrawPlacement();
     }
 
     private void DrawCameras()
@@ -101,104 +102,57 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
         PathCamera? choose = null;
         for (var i = 0; i < cameras.Count; i++)
         {
-            var camera = cameras[i];
-            ImGui.PushID(i);
-            Ui.ColorSquare(camera);
-            ImGui.SameLine();
-            if (ImGui.RadioButton($"{camera.Name}###camera", camera == editor.Camera))
-                choose = camera;
-            ImGui.PopID();
+            if (Ui.CameraChip(cameras[i], i, cameras[i] == editor.Camera, i == 0))
+                choose = cameras[i];
         }
 
         if (choose != null)
             editor.SelectCamera(choose);
 
-        ImGui.BeginDisabled(cameras.Count >= Project.MaxCameras);
-        if (ImGui.SmallButton("Add camera"))
+        Ui.Flow(Ui.ButtonWidth("Add camera", true));
+        if (Ui.Button("Add camera", FontAwesomeIcon.Plus, ButtonKind.Quiet, enabled: cameras.Count < Project.MaxCameras,
+            tip: "Adds another camera with its own path. Cut between cameras in the Shots tab."))
             editor.AddCamera();
-        ImGui.EndDisabled();
-        Ui.Tip("Adds another camera with its own path. Cut between cameras in the Shots tab.");
 
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Rename"))
+        Ui.Flow(Ui.RowHeight * 2.3f);
+        if (Ui.IconButton(FontAwesomeIcon.Pen, "rename", $"Rename {editor.Camera.Name}"))
         {
             newName = editor.Camera.Name;
             ImGui.OpenPopup("rename camera");
         }
-        ImGui.SameLine();
-        ImGui.BeginDisabled(cameras.Count == 1);
-        if (ImGui.SmallButton("Delete camera"))
+        ImGui.SameLine(0, 0);
+        if (Ui.IconButton(FontAwesomeIcon.TrashAlt, "delete", $"Delete {editor.Camera.Name}", cameras.Count > 1))
             ImGui.OpenPopup("delete camera");
-        ImGui.EndDisabled();
 
         if (ImGui.BeginPopup("rename camera"))
         {
-            ImGui.SetNextItemWidth(200);
+            ImGui.SetNextItemWidth(200 * Ui.Scale);
             ImGui.InputText("##name", ref newName, PathLibrary.MaxNameLength);
             var problem = PathLibrary.NameProblem(newName.Trim());
             ImGui.SameLine();
-            ImGui.BeginDisabled(problem != null);
-            if (ImGui.Button("Rename"))
+            if (Ui.Button("Rename", kind: ButtonKind.Primary, enabled: problem == null))
             {
                 editor.Camera.Name = newName.Trim();
                 editor.Changed();
                 ImGui.CloseCurrentPopup();
             }
-            ImGui.EndDisabled();
             if (problem != null)
-                ImGui.TextUnformatted(problem);
+                ImGui.TextColored(Ui.Warning, problem);
             ImGui.EndPopup();
         }
 
         if (ImGui.BeginPopup("delete camera"))
         {
             ImGui.TextUnformatted($"Delete \"{editor.Camera.Name}\", its path and any shots that use it?");
-            if (ImGui.Button("Delete it"))
+            if (Ui.Button("Delete it", FontAwesomeIcon.TrashAlt, ButtonKind.Danger))
             {
                 editor.RemoveCamera(editor.Camera);
                 ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();
-            if (ImGui.Button("Cancel"))
+            if (Ui.Button("Cancel"))
                 ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
-        }
-    }
-
-    private void DrawTiming()
-    {
-        var path = editor.Path;
-
-        var constantSpeed = path.ConstantSpeed;
-        if (ImGui.Checkbox("Constant speed", ref constantSpeed))
-        {
-            path.ConstantSpeed = constantSpeed;
-            editor.Changed();
-        }
-
-        ImGui.SameLine();
-        ImGui.BeginDisabled(path.Points.Count < 3);
-        var closed = path.Closed;
-        if (ImGui.Checkbox("Join ends", ref closed))
-        {
-            path.Closed = closed;
-            editor.Changed();
-        }
-        ImGui.EndDisabled();
-
-        if (constantSpeed)
-        {
-            var duration = path.Duration;
-            if (ImGui.DragFloat("Travel time", ref duration, 0.1f, 0.5f, 600f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
-            {
-                path.Duration = duration;
-                editor.Changed();
-            }
-            Ui.Tip("How long the camera spends moving along the whole path. Time spent hovering at points is added on top.");
-        }
-        else
-        {
-            ImGui.TextDisabled("Set the time to the next point on each point below.");
         }
     }
 
@@ -207,67 +161,194 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
         var count = editor.Path.Points.Count;
         if (count == 0)
         {
-            ImGui.TextWrapped("A path is a line of camera points. To make one:");
-            ImGui.TextWrapped("1. Move your camera to where the shot should start.");
-            ImGui.TextWrapped("2. Click the button below to drop a point there.");
-            ImGui.TextWrapped("3. Move your camera somewhere else and click it again.");
+            using (Ui.Card("Make a camera path"))
+            {
+                Ui.Note("1.  Move your camera to where the shot should start.");
+                Ui.Note("2.  Click the button below to drop a point there.");
+                Ui.Note("3.  Move your camera somewhere else and click it again.");
+            }
+        }
+
+        if (editor.Riding)
+        {
+            using (Ui.Card())
+            {
+                Ui.Note("You're looking through a path camera. To add points, go back to your own.");
+                if (Ui.Button("Back to my camera", FontAwesomeIcon.Undo))
+                    editor.Stop();
+            }
+            return;
         }
 
         var label = count == 0 ? "Drop first point here"
             : editor.SelectedPoint == null || editor.Selected == count - 1 ? $"Drop point {count + 1} here"
             : $"Insert point here, after point {editor.Selected + 1}";
 
-        // "###" keeps the button the same one as its label changes.
-        ImGui.BeginDisabled(editor.Riding);
-        if (ImGui.Button($"{label}###add", new Vector2(-1, 34)) && CameraDriver.ReadPose() is { } pose)
+        if (Ui.Button(label, FontAwesomeIcon.Plus, count < 2 ? ButtonKind.Primary : ButtonKind.Normal, -1, "add",
+                "Adds a point where your camera is now, facing the same way.", height: 36 * Ui.Scale)
+            && CameraDriver.ReadPose() is { } pose)
             store.AddPoint(pose);
-        ImGui.EndDisabled();
 
-        if (editor.Riding)
-        {
-            ImGui.TextWrapped("You're looking through a path camera. To add points, go back to your own.");
-            if (ImGui.Button("Back to my camera"))
-                editor.Stop();
-        }
-        else if (count == 1)
-            ImGui.TextWrapped("Now move your camera and drop a second point to make a path.");
+        if (count == 1)
+            Ui.Note("Now move your camera and drop a second point to make a path.");
         else if (count == 2)
-            ImGui.TextWrapped("That's a path! Press Play to see it. Click a numbered dot in the world to move that point, or drag its green dots to bend the curve.");
+            Ui.Note("That's a path! Press Play to see it. Click a numbered dot in the world to move that point, or drag its green dots to bend the curve.");
     }
 
     private void DrawPoints()
     {
         // Applied after the loop so the list does not change while it is being drawn.
         Action? edit = null;
-        var count = editor.Path.Points.Count;
-        for (var i = 0; i < count; i++)
+        using (Ui.Card("Points"))
         {
-            var index = i;
-            ImGui.PushID(i);
-            if (ImGui.Selectable($"Point {i + 1}   {editor.Compiled!.TimeAt(i):F1} s{HoverNote(editor.Path.Points[i])}###point", editor.Selected == i,
-                ImGuiSelectableFlags.AllowItemOverlap, new Vector2(ImGui.GetContentRegionAvail().X - 170, 0)))
-                editor.Select(editor.Selected == i ? -1 : i);
+            ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8, 2) * Ui.Scale);
+            var count = editor.Path.Points.Count;
+            for (var i = 0; i < count; i++)
+            {
+                var index = i;
+                var hover = editor.Path.Points[i].HoverSeconds;
+                var (clicked, move, delete) = Ui.ListRow(i, count, $"{i + 1}", Ui.ColorOf(editor.Camera), $"{editor.Compiled!.TimeAt(i):F1} s",
+                    hover > 0 ? $"hovers {hover:F1} s" : "", editor.Selected == i);
+                if (clicked) edit = () => editor.Select(editor.Selected == index ? -1 : index);
+                if (move != 0) edit = () => editor.Move(index, move);
+                if (delete) edit = () => editor.Remove(index);
+            }
+            ImGui.PopStyleVar();
 
-            ImGui.SameLine();
-            ImGui.BeginDisabled(i == 0);
-            if (ImGui.SmallButton("Up")) edit = () => editor.Move(index, -1);
-            ImGui.EndDisabled();
-            ImGui.SameLine();
-            ImGui.BeginDisabled(i == count - 1);
-            if (ImGui.SmallButton("Down")) edit = () => editor.Move(index, 1);
-            ImGui.EndDisabled();
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Delete")) edit = () => editor.Remove(index);
-            ImGui.PopID();
+            if (editor.SelectedPoint == null)
+                Ui.Note("Click a point to edit it.");
         }
 
         edit?.Invoke();
     }
 
-    private void DrawMovePath()
+    private void DrawSelected(PathPoint point)
     {
-        ImGui.Separator();
-        if (ImGui.Button("Move everything to character"))
+        using var card = Ui.Card();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted($"Point {editor.Selected + 1}");
+        ImGui.SameLine();
+        var width = 190 * Ui.Scale;
+        Ui.AlignRight(width);
+        var rotate = Ui.Segments("gizmo", editor.RotateGizmo ? 1 : 0, width, ("Move", FontAwesomeIcon.ArrowsAlt), ("Rotate", FontAwesomeIcon.SyncAlt)) == 1;
+        if (rotate && !editor.RotateGizmo)
+            editor.Select(editor.Selected); // a handle can't be rotated, so go back to the point itself
+        editor.RotateGizmo = rotate;
+
+        var half = (Ui.Available - ImGui.GetStyle().ItemSpacing.X) / 2;
+        if (Ui.Button("Go to", FontAwesomeIcon.Crosshairs, width: half, tip: "Jumps the timeline to this point."))
+        {
+            editor.SetMode(PlayMode.Camera);
+            editor.Playback.Time = editor.Compiled!.TimeAt(editor.Selected);
+        }
+        ImGui.SameLine();
+        if (Ui.Button("Use my view", FontAwesomeIcon.Camera, width: half, tip: "Moves this point to where your camera is now, facing the same way.",
+                enabled: !editor.Riding)
+            && CameraDriver.ReadPose() is { } pose)
+        {
+            (point.Position, point.Rotation, point.Fov) = pose;
+            editor.Changed();
+        }
+
+        Ui.Field("Hover", "The camera eases to a stop at this point, waits this long, then moves on. 0 passes straight through.");
+        var hover = point.HoverSeconds;
+        if (ImGui.DragFloat("##hover", ref hover, 0.05f, 0f, 120f, hover > 0 ? "%.1f s" : "Doesn't stop here", ImGuiSliderFlags.AlwaysClamp))
+        {
+            point.HoverSeconds = hover;
+            editor.Changed();
+        }
+
+        var isLast = editor.Selected == editor.Path.Points.Count - 1 && !editor.Path.Closed;
+        if (!editor.Path.ConstantSpeed && !isLast)
+        {
+            Ui.Field("Time to next", "How long the camera takes to reach the next point.");
+            var seconds = point.SecondsToNext;
+            if (ImGui.DragFloat("##next", ref seconds, 0.05f, 0.1f, 120f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
+            {
+                point.SecondsToNext = seconds;
+                editor.Changed();
+            }
+        }
+
+        Ui.Field("Field of view", "Lower zooms in, higher takes in more of the scene.");
+        var fov = float.RadiansToDegrees(point.Fov);
+        if (ImGui.SliderFloat("##fov", ref fov, 5f, 120f, "%.0f\u00b0", ImGuiSliderFlags.AlwaysClamp))
+        {
+            point.Fov = float.DegreesToRadians(fov);
+            editor.Changed();
+        }
+
+        Ui.Field("Position");
+        var position = point.Position;
+        if (ImGui.DragFloat3("##position", ref position, 0.01f, 0f, 0f, "%.2f"))
+        {
+            point.Position = position;
+            editor.Changed();
+        }
+
+        Ui.Field("Angle", "Turn, tilt and roll, in degrees.");
+        var angles = YawPitchRoll.From(point.Rotation);
+        var degrees = new Vector3(float.RadiansToDegrees(angles.Yaw), float.RadiansToDegrees(angles.Pitch), float.RadiansToDegrees(angles.Roll));
+        if (ImGui.DragFloat3("##angles", ref degrees, 0.25f, 0f, 0f, "%.1f\u00b0"))
+        {
+            // Stops just short of vertical, where yaw and roll become the same thing.
+            var pitch = Math.Clamp(degrees.Y, -89f, 89f);
+            point.Rotation = new YawPitchRoll(float.DegreesToRadians(degrees.X), float.DegreesToRadians(pitch),
+                float.DegreesToRadians(degrees.Z)).ToQuaternion();
+            editor.Changed();
+        }
+
+        var auto = point.AutoHandles;
+        if (Ui.Toggle("Smooth the curve for me", ref auto, "Turns off when you drag this point's green dots. Turn it back on to undo that."))
+        {
+            // Start manual editing from the shape already on screen.
+            (point.HandleIn, point.HandleOut) = editor.Path.GetHandles(editor.Selected);
+            point.AutoHandles = auto;
+            editor.Changed();
+        }
+    }
+
+    private void DrawTiming()
+    {
+        using var card = Ui.Card("Timing");
+        var path = editor.Path;
+        if (path.ConstantSpeed)
+        {
+            Ui.Field("Travel time", "How long the camera spends moving along the whole path. Time spent hovering at points is added on top.");
+            var duration = path.Duration;
+            if (ImGui.DragFloat("##duration", ref duration, 0.1f, 0.5f, 600f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
+            {
+                path.Duration = duration;
+                editor.Changed();
+            }
+        }
+
+        var constantSpeed = path.ConstantSpeed;
+        if (Ui.Toggle("Constant speed", ref constantSpeed, "Turn this off to set the time between each point yourself."))
+        {
+            path.ConstantSpeed = constantSpeed;
+            editor.Changed();
+        }
+        if (!path.ConstantSpeed)
+            Ui.Note("Click a point to set its time to the next one.");
+
+        var closed = path.Closed;
+        if (Ui.Toggle("Join the ends", ref closed, "Links the last point back to the first. Needs at least three points.", enabled: path.Points.Count > 2))
+        {
+            path.Closed = closed;
+            editor.Changed();
+        }
+    }
+
+    private void DrawPlacement()
+    {
+        using var card = Ui.Card("In the world");
+        var show = editor.ShowOverlay;
+        if (Ui.Toggle("Show paths", ref show, "Draws your paths over the game. They're always hidden while you look through a path camera."))
+            editor.ShowOverlay = show;
+
+        if (Ui.Button("Move to character", FontAwesomeIcon.MapMarkerAlt, width: -1,
+            tip: $"Moves and turns all your cameras so they frame {store.CharacterLabel} the way they framed the original character."))
         {
             try
             {
@@ -279,94 +360,7 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
                 moveProblem = exception.Message;
             }
         }
-
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"Moves and turns all your cameras so they frame {store.CharacterLabel} the way they framed the original character.");
         if (moveProblem != null)
-            ImGui.TextWrapped(moveProblem);
-    }
-
-    private static string HoverNote(PathPoint point) => point.HoverSeconds > 0 ? $", hovers {point.HoverSeconds:F1} s" : "";
-
-    private void DrawSelected(PathPoint point)
-    {
-        ImGui.TextUnformatted($"Point {editor.Selected + 1}");
-
-        if (ImGui.RadioButton("Move", !editor.RotateGizmo)) editor.RotateGizmo = false;
-        ImGui.SameLine();
-        if (ImGui.RadioButton("Rotate", editor.RotateGizmo))
-        {
-            editor.RotateGizmo = true;
-            editor.Select(editor.Selected);
-        }
-
-        ImGui.SameLine();
-        if (ImGui.Button("Go to"))
-        {
-            editor.SetMode(PlayMode.Camera);
-            editor.Playback.Time = editor.Compiled!.TimeAt(editor.Selected);
-        }
-
-        ImGui.SameLine();
-        ImGui.BeginDisabled(editor.Riding);
-        if (ImGui.Button("Set from view") && CameraDriver.ReadPose() is { } pose)
-        {
-            (point.Position, point.Rotation, point.Fov) = pose;
-            editor.Changed();
-        }
-        ImGui.EndDisabled();
-
-        var position = point.Position;
-        if (ImGui.DragFloat3("Position", ref position, 0.01f))
-        {
-            point.Position = position;
-            editor.Changed();
-        }
-
-        var angles = YawPitchRoll.From(point.Rotation);
-        var degrees = new Vector3(float.RadiansToDegrees(angles.Yaw), float.RadiansToDegrees(angles.Pitch), float.RadiansToDegrees(angles.Roll));
-        if (ImGui.DragFloat3("Yaw, pitch, roll", ref degrees, 0.25f, 0f, 0f, "%.1f"))
-        {
-            // Stops just short of vertical, where yaw and roll become the same thing.
-            var pitch = Math.Clamp(degrees.Y, -89f, 89f);
-            point.Rotation = new YawPitchRoll(float.DegreesToRadians(degrees.X), float.DegreesToRadians(pitch),
-                float.DegreesToRadians(degrees.Z)).ToQuaternion();
-            editor.Changed();
-        }
-
-        var fov = float.RadiansToDegrees(point.Fov);
-        if (ImGui.SliderFloat("FoV", ref fov, 5f, 120f, "%.1f", ImGuiSliderFlags.AlwaysClamp))
-        {
-            point.Fov = float.DegreesToRadians(fov);
-            editor.Changed();
-        }
-
-        var hover = point.HoverSeconds;
-        if (ImGui.DragFloat("Hover here for", ref hover, 0.05f, 0f, 120f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
-        {
-            point.HoverSeconds = hover;
-            editor.Changed();
-        }
-        Ui.Tip("The camera eases to a stop at this point, waits this long, then moves on. 0 passes straight through.");
-
-        var auto = point.AutoHandles;
-        if (ImGui.Checkbox("Automatic curve", ref auto))
-        {
-            // Start manual editing from the shape already on screen.
-            (point.HandleIn, point.HandleOut) = editor.Path.GetHandles(editor.Selected);
-            point.AutoHandles = auto;
-            editor.Changed();
-        }
-
-        var isLast = editor.Selected == editor.Path.Points.Count - 1 && !editor.Path.Closed;
-        if (!editor.Path.ConstantSpeed && !isLast)
-        {
-            var seconds = point.SecondsToNext;
-            if (ImGui.DragFloat("Seconds to next", ref seconds, 0.05f, 0.1f, 120f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
-            {
-                point.SecondsToNext = seconds;
-                editor.Changed();
-            }
-        }
+            ImGui.TextColored(Ui.Warning, moveProblem);
     }
 }
