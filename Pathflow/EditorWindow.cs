@@ -258,18 +258,6 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
             editor.Changed();
         }
 
-        var isLast = editor.Selected == editor.Path.Points.Count - 1 && !editor.Path.Closed;
-        if (!editor.Path.ConstantSpeed && !isLast)
-        {
-            Ui.Field("Time to next", "How long the camera takes to reach the next point.");
-            var seconds = point.SecondsToNext;
-            if (ImGui.DragFloat("##next", ref seconds, 0.05f, 0.1f, 120f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
-            {
-                point.SecondsToNext = seconds;
-                editor.Changed();
-            }
-        }
-
         Ui.Field("Field of view", "Lower zooms in, higher takes in more of the scene.");
         var fov = float.RadiansToDegrees(point.Fov);
         if (ImGui.SliderFloat("##fov", ref fov, 5f, 120f, "%.0f\u00b0", ImGuiSliderFlags.AlwaysClamp))
@@ -330,12 +318,39 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
             editor.Changed();
         }
         if (!path.ConstantSpeed)
-            Ui.Note("Click a point to set its time to the next one.");
+            DrawTimeToNext();
 
         var closed = path.Closed;
         if (Ui.Toggle("Join the ends", ref closed, "Links the last point back to the first. Needs at least three points.", enabled: path.Points.Count > 2))
         {
             path.Closed = closed;
+            editor.Changed();
+        }
+    }
+
+    /// <summary>Sits right under the constant speed switch, and always says what to do if there is no time to set.</summary>
+    private void DrawTimeToNext()
+    {
+        var count = editor.Path.Points.Count;
+        if (editor.SelectedPoint is not { } point)
+        {
+            Ui.Note("Click a point to set how long the camera takes to reach the next one.");
+            return;
+        }
+
+        // Asks the compiled path, because joining the ends does nothing with fewer than three points.
+        if (editor.Selected == count - 1 && !editor.Compiled!.Closed)
+        {
+            Ui.Note($"Point {count} is the last one, so there's no next point to time. Click an earlier point.");
+            return;
+        }
+
+        Ui.Field($"Point {editor.Selected + 1} to {((editor.Selected + 1) % count) + 1}",
+            "How long the camera takes to get from the selected point to the next. Longer is slower.");
+        var seconds = point.SecondsToNext;
+        if (ImGui.DragFloat("##next", ref seconds, 0.05f, 0.1f, 120f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
+        {
+            point.SecondsToNext = seconds;
             editor.Changed();
         }
     }

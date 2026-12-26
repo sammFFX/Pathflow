@@ -108,6 +108,21 @@ public class CoreTests
         }
     }
 
+    [Fact]
+    public void Changing_one_points_time_only_changes_the_trip_to_the_next()
+    {
+        var path = Uneven();
+        path.ConstantSpeed = false;
+        path.Points[1].SecondsToNext = 12;
+        var compiled = new CompiledPath(path);
+
+        Assert.Equal(1f, compiled.TimeAt(1), 3);
+        Assert.Equal(13f, compiled.TimeAt(2), 3);
+        Assert.Equal(15f, compiled.TimeAt(3), 3);
+        Assert.Equal(15f, compiled.Duration, 3);
+        Near(path.Points[2].Position, compiled.Evaluate(13f).Position, 0.01f);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
