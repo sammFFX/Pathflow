@@ -5,8 +5,24 @@
 Make smooth, moving camera shots in Final Fantasy XIV's Group Pose (GPose). Drop a few points, and your camera glides
 between them.
 
+<img src="images/flow.png" alt="A Pathflow path in a house: numbered points joined by a curved blue line" width="800">
+
+Each numbered dot is a point you dropped, and the blue line is the route your camera takes through them. The small white
+frames show which way it faces at each point. Click a dot to select it, then drag the arrows to move it. Its green dots
+bend the curve.
+
 > This is a vibe coded project I built with Claude for myself. If you want to use it, please feel free, but do so knowing
 > that AI has limitations.
+
+## See it in action
+
+**One smooth move through a whole room**
+
+<img src="images/full.webp" alt="The camera gliding through a house along a Pathflow path, up to a character and back" width="800">
+
+**A second camera, played from the Shots tab**
+
+<img src="images/second_cam.webp" alt="A second Pathflow camera moving in an arc around a seated character" width="800">
 
 ## Before you start
 
