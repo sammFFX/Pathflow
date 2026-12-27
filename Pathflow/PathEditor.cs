@@ -22,7 +22,10 @@ public sealed class PathEditor
     /// <summary>The camera being edited.</summary>
     public PathCamera Camera { get; private set; }
     public CameraPath Path => Camera.Path;
-    public CompiledPath? Compiled => Camera.Compiled;
+    public ICompiledPath? Compiled => Camera.Compiled;
+
+    /// <summary>The same, but only for a path made of points.</summary>
+    public CompiledPath? CompiledPoints => Compiled as CompiledPath;
 
     /// <summary>Goes up with every change to the project.</summary>
     public int Revision { get; private set; }
@@ -82,6 +85,20 @@ public sealed class PathEditor
     {
         Camera = camera;
         Select(-1);
+    }
+
+    /// <summary>Switches the camera between points and an orbit. Whichever it leaves is kept.</summary>
+    public void SetKind(PathKind kind)
+    {
+        Path.Kind = kind;
+        Select(-1);
+        Changed();
+    }
+
+    public void SetOrbit(Orbit orbit)
+    {
+        Path.Orbit = orbit;
+        Changed();
     }
 
     public void AddCamera()

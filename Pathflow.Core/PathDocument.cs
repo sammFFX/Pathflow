@@ -22,16 +22,23 @@ public sealed record PathDocument(Project Project, Anchor? Anchor = null, uint T
     private const float MaxSeconds = 100_000f;
     private const float MaxCoordinate = 100_000f;
     private const string FormatName = "pathflow";
-    private const int FormatVersion = 1;
+
+    // Orbits came with version 2. Anything else is still written as version 1, so older copies of Pathflow can read it,
+    // while an orbit gets their "made with a newer version" message.
+    private const int PointsVersion = 1;
+    private const int OrbitVersion = 2;
 
     private static readonly JsonSerializerOptions Compact = new(JsonSerializerDefaults.Web);
     private static readonly JsonSerializerOptions Indented = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     // Older files have one unnamed camera and no shots or hover times, so all of those are optional.
+    // The same goes for orbits.
     private sealed record FileData(string? Format, int Version, string? Name, uint Territory, AnchorData? Anchor, CameraData[]? Cameras,
         ShotData[]? Shots);
     private sealed record AnchorData(float[]? Position, float Facing);
-    private sealed record CameraData(string? Name, int Color, bool Closed, bool ConstantSpeed, float Duration, PointData[]? Points);
+    private sealed record CameraData(string? Name, int Color, bool Closed, bool ConstantSpeed, float Duration, PointData[]? Points,
+        bool Orbiting, OrbitData? Orbit);
+    private sealed record OrbitData(float[]? Centre, float Radius, float CameraHeight, float LookAtHeight, float StartAngle, float Sweep, float Fov);
     private sealed record PointData(float[]? Position, float[]? Rotation, float Fov, bool AutoHandles, float[]? HandleIn,
         float[]? HandleOut, float SecondsToNext, float HoverSeconds);
     private sealed record ShotData(int Camera, float StartAt, float Seconds, bool PlayToEnd);
@@ -41,10 +48,12 @@ public sealed record PathDocument(Project Project, Anchor? Anchor = null, uint T
         var cameras = Project.Cameras.Select(c => new CameraData(c.Name, c.Color, c.Path.Closed, c.Path.ConstantSpeed, c.Path.Duration,
             c.Path.Points.Select(p => new PointData(Pack(p.Position),
                 [p.Rotation.X, p.Rotation.Y, p.Rotation.Z, p.Rotation.W], p.Fov, p.AutoHandles,
-                Pack(p.HandleIn), Pack(p.HandleOut), p.SecondsToNext, p.HoverSeconds)).ToArray())).ToArray();
+                Pack(p.HandleIn), Pack(p.HandleOut), p.SecondsToNext, p.HoverSeconds)).ToArray(),
+            c.Path is { Kind: PathKind.Orbit, Orbit: not null }, Pack(c.Path.Orbit))).ToArray();
         var shots = Project.Shots.Select(s => new ShotData(Project.Cameras.IndexOf(s.Camera), s.StartAt, s.Seconds, s.PlayToEnd)).ToArray();
 
-        var data = new FileData(FormatName, FormatVersion, Name, Territory,
+        var version = cameras.Any(c => c.Orbiting) ? OrbitVersion : PointsVersion;
+        var data = new FileData(FormatName, version, Name, Territory,
             Anchor == null ? null : new(Pack(Anchor.Position), Anchor.Facing), cameras, shots);
         return JsonSerializer.Serialize(data, indented ? Indented : Compact);
     }
@@ -67,10 +76,10 @@ public sealed record PathDocument(Project Project, Anchor? Anchor = null, uint T
 
         if (data?.Format != FormatName)
             throw new PathDataException("That isn't a Pathflow path.");
-        if (data.Version != FormatVersion)
+        if (data.Version is not (PointsVersion or OrbitVersion))
             throw new PathDataException("That path was made with a newer version of Pathflow.");
-        if (data.Cameras is not { Length: > 0 } cameras || !cameras.Any(c => c?.Points is { Length: > 0 }))
-            throw new PathDataException("That path has no points.");
+        if (data.Cameras is not { Length: > 0 } cameras || !cameras.Any(c => c?.Points is { Length: > 0 } || c?.Orbit != null))
+            throw new PathDataException("That path is empty.");
         if (cameras.Length > Project.MaxCameras)
             throw new PathDataException($"That path has more than {Project.MaxCameras} cameras.");
         if (cameras.Sum(c => (long)(c?.Points?.Length ?? 0)) > MaxPoints)
@@ -96,10 +105,18 @@ public sealed record PathDocument(Project Project, Anchor? Anchor = null, uint T
         if (Anchor == null)
             throw new PathDataException("That path wasn't made around a character, so it can only load where it was made.");
 
-        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, target.Facing - Anchor.Facing);
+        var angle = target.Facing - Anchor.Facing;
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
         var cameras = Project.Cameras.ToDictionary(c => c, c =>
         {
-            var path = new CameraPath { Closed = c.Path.Closed, ConstantSpeed = c.Path.ConstantSpeed, Duration = c.Path.Duration };
+            var path = new CameraPath
+            {
+                Kind = c.Path.Kind,
+                Orbit = c.Path.Orbit?.Moved(Anchor.Position, angle, target.Position),
+                Closed = c.Path.Closed,
+                ConstantSpeed = c.Path.ConstantSpeed,
+                Duration = c.Path.Duration,
+            };
             path.Points.AddRange(c.Path.Points.Select(p => p.Moved(Anchor.Position, turn, target.Position)));
             return new PathCamera(c.Name, c.Color) { Path = path };
         });
@@ -119,6 +136,8 @@ public sealed record PathDocument(Project Project, Anchor? Anchor = null, uint T
 
         var path = new CameraPath
         {
+            Kind = camera is { Orbiting: true, Orbit: not null } ? PathKind.Orbit : PathKind.Points,
+            Orbit = ReadOrbit(camera.Orbit),
             Closed = camera.Closed,
             ConstantSpeed = camera.ConstantSpeed,
             Duration = Math.Clamp(camera.Duration, 0.5f, 600f),
@@ -157,7 +176,7 @@ public sealed record PathDocument(Project Project, Anchor? Anchor = null, uint T
             Position = ReadVector(point.Position),
             // Left exactly as it was if already sound, so saving and loading changes nothing.
             Rotation = MathF.Abs(length - 1f) < 1e-4f ? rotation : Quaternion.Normalize(rotation),
-            Fov = Math.Clamp(point.Fov, float.DegreesToRadians(1), float.DegreesToRadians(170)),
+            Fov = ClampFov(point.Fov),
             AutoHandles = point.AutoHandles,
             HandleIn = ReadVector(point.HandleIn),
             HandleOut = ReadVector(point.HandleOut),
@@ -165,6 +184,31 @@ public sealed record PathDocument(Project Project, Anchor? Anchor = null, uint T
             HoverSeconds = Math.Clamp(point.HoverSeconds, 0f, 120f),
         };
     }
+
+    private static Orbit? ReadOrbit(OrbitData? orbit)
+    {
+        if (orbit == null)
+            return null;
+        if (!(MathF.Abs(orbit.StartAngle) <= MaxCoordinate))
+            throw Damaged();
+
+        var sweep = Math.Clamp(MathF.Abs(orbit.Sweep), Orbit.MinSweep, Orbit.MaxSweep);
+        return new Orbit
+        {
+            Centre = ReadVector(orbit.Centre),
+            Radius = Math.Clamp(orbit.Radius, Orbit.MinRadius, Orbit.MaxRadius),
+            CameraHeight = Math.Clamp(orbit.CameraHeight, Orbit.MinHeight, Orbit.MaxHeight),
+            LookAtHeight = Math.Clamp(orbit.LookAtHeight, Orbit.MinHeight, Orbit.MaxHeight),
+            StartAngle = orbit.StartAngle,
+            Sweep = orbit.Sweep < 0 ? -sweep : sweep,
+            Fov = ClampFov(orbit.Fov),
+        };
+    }
+
+    private static float ClampFov(float fov) => Math.Clamp(fov, float.DegreesToRadians(1), float.DegreesToRadians(170));
+
+    private static OrbitData? Pack(Orbit? o) => o == null ? null
+        : new(Pack(o.Centre), o.Radius, o.CameraHeight, o.LookAtHeight, o.StartAngle, o.Sweep, o.Fov);
 
     private static float[] Pack(Vector3 value) => [value.X, value.Y, value.Z];
 

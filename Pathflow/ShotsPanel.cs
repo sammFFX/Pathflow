@@ -46,7 +46,7 @@ public sealed class ShotsPanel(PathEditor editor)
         ImGui.EndDisabled();
 
         if (usable == 0)
-            Ui.Note("No cameras yet. Drop some points in the Edit tab first.");
+            Ui.Note("No cameras yet. Make a path in the Edit tab first.");
         else if (usable == 1)
             Ui.Note("Add another camera in the Edit tab to get more to cut between.");
 

@@ -24,6 +24,11 @@ bend the curve.
 
 <img src="images/second_cam.webp" alt="A second Pathflow camera moving in an arc around a seated character" width="800">
 
+## Circle around a character
+
+To keep someone in the middle of the shot, pick **Orbit a character** at the top of the Edit tab instead of dropping
+points. Target them, click **Orbit my target**, then set the radius. You can go all the way round or only part of it.
+
 ## Before you start
 
 You need to start the game with [XIVLauncher](https://goatcorp.github.io/), which is what makes plugins work. If you

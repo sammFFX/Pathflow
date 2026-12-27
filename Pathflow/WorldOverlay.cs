@@ -28,7 +28,7 @@ public sealed class WorldOverlay(PathEditor editor)
     public void Draw()
     {
         var viewport = ImGui.GetMainViewport();
-        if (!editor.Project.HasPoints || CameraDriver.ReadProjector(viewport.Pos, viewport.Size) is not { } projector)
+        if (!editor.Project.HasContent || CameraDriver.ReadProjector(viewport.Pos, viewport.Size) is not { } projector)
         {
             wantsMouse = false;
             return;
@@ -69,6 +69,20 @@ public sealed class WorldOverlay(PathEditor editor)
         if (!editing)
             return;
 
+        if (camera.Path is { Kind: PathKind.Orbit, Orbit: { } orbit })
+        {
+            // Where it starts, and the spot it looks at.
+            var start = orbit.At(0);
+            Frustum(draw, projector, start, 0.25f, PointColor, 1f);
+            Line(draw, projector, orbit.LookAt, start.Position, HandleColor, 1.5f);
+            if (projector.TryProject(orbit.LookAt, out var centre))
+            {
+                draw.AddCircleFilled(centre, HandleRadius + 1.5f, OutlineColor);
+                draw.AddCircleFilled(centre, HandleRadius, HandleColor);
+            }
+            return;
+        }
+
         foreach (var point in camera.Path.Points)
             Frustum(draw, projector, new(point.Position, point.Rotation, point.Fov), 0.25f, PointColor, 1f);
 
@@ -108,11 +122,11 @@ public sealed class WorldOverlay(PathEditor editor)
         }
 
         // The camera being edited goes last, so its dots are on top.
-        foreach (var camera in editor.Project.Cameras.Where(c => c != editor.Camera))
+        foreach (var camera in editor.Project.Cameras.Where(c => c != editor.Camera && c.Path.Kind == PathKind.Points))
         for (var i = 0; i < camera.Path.Points.Count; i++)
             Dot(camera, i, PointPart.Point, camera.Path.Points[i].Position, OtherRadius, Ui.Pack(Ui.ColorOf(camera)));
 
-        for (var i = 0; i < editor.Path.Points.Count; i++)
+        for (var i = 0; editor.Path.Kind == PathKind.Points && i < editor.Path.Points.Count; i++)
             Dot(editor.Camera, i, PointPart.Point, editor.Path.Points[i].Position, PointRadius, i == editor.Selected ? SelectedColor : PointColor);
 
         if (editor.SelectedPoint != null)

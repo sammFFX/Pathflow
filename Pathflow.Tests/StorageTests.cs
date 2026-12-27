@@ -94,7 +94,8 @@ public sealed class StorageTests : IDisposable
     [InlineData("null")]
     [InlineData("[]")]
     [InlineData("{}")]
-    [InlineData("""{"format":"pathflow","version":2,"cameras":[]}""")]
+    [InlineData("""{"format":"pathflow","version":3,"cameras":[]}""")]
+    [InlineData("""{"format":"pathflow","version":2,"cameras":[{"orbiting":true,"orbit":{"radius":3}}]}""")]
     [InlineData("""{"format":"pathflow","version":1}""")]
     [InlineData("""{"format":"pathflow","version":1,"cameras":[null]}""")]
     [InlineData("""{"format":"pathflow","version":1,"cameras":[{"points":[]}]}""")]
@@ -129,6 +130,40 @@ public sealed class StorageTests : IDisposable
         }
 
         Assert.Throws<PathDataException>(() => (original with { Anchor = null }).PlacedAt(target, 0));
+    }
+
+    [Fact]
+    public void Orbits_round_trip_and_keep_the_points_they_replaced()
+    {
+        var document = Sample();
+        var path = document.Project.Cameras[0].Path;
+        path.Orbit = new Orbit { Centre = new(99, 5, -21), Radius = 4, CameraHeight = 2, LookAtHeight = 1.5f, StartAngle = 1, Sweep = -2, Fov = 0.6f };
+        Assert.Contains("\"version\":1", document.ToJson(), StringComparison.Ordinal); // not in use, so older versions can still read it
+
+        path.Kind = PathKind.Orbit;
+        document.Project.Cameras[0].Changed();
+        Assert.Contains("\"version\":2", document.ToJson(), StringComparison.Ordinal);
+        var loaded = PathDocument.FromJson(document.ToJson());
+        Same(document, loaded);
+        Assert.Equal((PathKind.Orbit, path.Orbit), (loaded.Project.Cameras[0].Path.Kind, loaded.Project.Cameras[0].Path.Orbit));
+
+        path.Points.Clear();
+        document.Project.Cameras[1].Path.Points.Clear();
+        Assert.True(PathDocument.FromJson(document.ToJson()).Project.HasContent);
+    }
+
+    [Fact]
+    public void Placing_an_orbit_moves_it_to_the_new_character()
+    {
+        var document = Sample();
+        var path = document.Project.Cameras[0].Path;
+        path.Kind = PathKind.Orbit;
+        path.Orbit = new Orbit { Centre = document.Anchor!.Position, StartAngle = document.Anchor.Facing };
+
+        var target = new Anchor(new(-40, 12, 300), 2.2f);
+        var orbit = document.PlacedAt(target, 200).Project.Cameras[0].Path.Orbit!;
+        Assert.True(Vector3.Distance(target.Position, orbit.Centre) < 0.01f);
+        Assert.Equal(target.Facing, orbit.StartAngle, 3); // still starts in front of them
     }
 
     [Fact]

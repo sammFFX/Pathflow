@@ -109,7 +109,7 @@ public sealed class PathflowIpc : IDisposable
 
     private (bool HasPath, bool Playing, bool LookingThrough, float Time, float Duration) GetState()
         => !OnFrameworkThread ? default
-            : (editor.Project.HasPoints, editor.Playback.Playing, editor.Riding, editor.Playback.Time, editor.Duration);
+            : (editor.Project.HasContent, editor.Playback.Playing, editor.Riding, editor.Playback.Time, editor.Duration);
 
     private int LoadSaved(string name, bool atCharacter)
         => OnFrameworkThread && !store.Library.Exists(name ?? string.Empty) ? (int)IpcResult.NotFound

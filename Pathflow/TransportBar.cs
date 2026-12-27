@@ -70,9 +70,12 @@ public sealed class TransportBar(PathEditor editor)
         if (x(time) - start.X > half)
             draw.AddRectFilled(new Vector2(start.X, middle - half), new Vector2(x(time), middle + half), Ui.Color(color with { W = 0.55f }), half);
 
+        if (path is not CompiledPath points)
+            return;
+
         for (var i = 0; i < editor.Path.Points.Count; i++)
         {
-            var arrive = path.TimeAt(i);
+            var arrive = points.TimeAt(i);
             var hover = editor.Path.Points[i].HoverSeconds;
             if (hover > 0)
                 draw.AddRectFilled(new Vector2(x(arrive), middle - half), new Vector2(x(arrive + hover), middle + half), Ui.Color(Ui.Warning with { W = 0.75f }), half);

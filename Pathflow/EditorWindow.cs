@@ -15,6 +15,7 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
     private readonly TransportBar transport = new(editor);
     private bool open;
     private string? moveProblem;
+    private string? orbitProblem;
     private string newName = string.Empty;
 
     public bool IsOpen => open;
@@ -82,9 +83,28 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
                 FontAwesomeIcon.MapMarkerAlt);
 
         // One camera is all a beginner needs, so the choice only appears once there is a path.
-        if (editor.Path.Points.Count > 1 || editor.Project.Cameras.Count > 1)
+        if (editor.Path.Points.Count > 1 || editor.Path.Orbit != null || editor.Project.Cameras.Count > 1)
             DrawCameras();
 
+        var kind = (PathKind)Ui.Segments("kind", (int)editor.Path.Kind, -1, ("Points", FontAwesomeIcon.BezierCurve),
+            ("Orbit a character", FontAwesomeIcon.CircleNotch));
+        if (kind != editor.Path.Kind)
+        {
+            orbitProblem = null;
+            editor.SetKind(kind);
+        }
+
+        if (kind == PathKind.Orbit)
+            DrawOrbit();
+        else
+            DrawPointEditor();
+
+        if (editor.Project.HasContent)
+            DrawPlacement();
+    }
+
+    private void DrawPointEditor()
+    {
         DrawAddPoint();
         if (editor.Path.Points.Count > 0)
             DrawPoints();
@@ -92,8 +112,96 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
             DrawSelected(point);
         if (editor.Compiled is { Duration: > 0 })
             DrawTiming();
-        if (editor.Project.HasPoints)
-            DrawPlacement();
+    }
+
+    private void DrawOrbit()
+    {
+        if (editor.Path.Orbit is not { } orbit)
+        {
+            using (Ui.Card("Circle around a character"))
+            {
+                Ui.Note("1.  Target the character you want in the middle.");
+                Ui.Note("2.  Move your camera to where the shot should start.");
+                Ui.Note("3.  Click the button below, then set how far away to be.");
+            }
+            DrawCentreOrbit($"Orbit {store.CharacterLabel}", ButtonKind.Primary, "The camera circles them, always looking at them.");
+            return;
+        }
+
+        DrawCentreOrbit($"Centre on {store.CharacterLabel}", ButtonKind.Normal,
+            "Moves the circle to them, keeping its size. Use it to pick someone else, or after they have moved.");
+
+        var next = orbit;
+        using (Ui.Card("Orbit"))
+        {
+            var radius = orbit.Radius;
+            Ui.Field("Radius", "How far the camera stays from the character.");
+            if (ImGui.DragFloat("##radius", ref radius, 0.02f, Orbit.MinRadius, Orbit.MaxRadius, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+                next = next with { Radius = radius };
+
+            var cameraHeight = orbit.CameraHeight;
+            Ui.Field("Camera height", "How high the camera is above the character's feet.");
+            if (ImGui.DragFloat("##height", ref cameraHeight, 0.01f, Orbit.MinHeight, Orbit.MaxHeight, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+                next = next with { CameraHeight = cameraHeight };
+
+            var lookAt = orbit.LookAtHeight;
+            Ui.Field("Look at height", "How far above the character's feet the camera looks. Raise it for the face, lower it for the whole body.");
+            if (ImGui.DragFloat("##lookat", ref lookAt, 0.01f, Orbit.MinHeight, Orbit.MaxHeight, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+                next = next with { LookAtHeight = lookAt };
+
+            var fov = float.RadiansToDegrees(orbit.Fov);
+            Ui.Field("Field of view", "Lower zooms in, higher takes in more of the scene.");
+            if (ImGui.SliderFloat("##fov", ref fov, 5f, 120f, "%.0f\u00b0", ImGuiSliderFlags.AlwaysClamp))
+                next = next with { Fov = float.DegreesToRadians(fov) };
+
+            var start = float.RadiansToDegrees(MathF.IEEERemainder(orbit.StartAngle, MathF.Tau));
+            Ui.Field("Start angle", "Where on the circle the camera starts.");
+            if (ImGui.SliderFloat("##start", ref start, -180f, 180f, "%.0f\u00b0", ImGuiSliderFlags.AlwaysClamp))
+                next = next with { StartAngle = float.DegreesToRadians(start) };
+
+            if (Ui.Button("Start from my view", FontAwesomeIcon.Camera, width: -1, enabled: !editor.Riding,
+                    tip: "Sets everything above from where your camera is now.")
+                && CameraDriver.ReadPose() is { } pose)
+                next = orbit.StartingFrom(pose);
+        }
+
+        using (Ui.Card("Movement"))
+        {
+            var left = orbit.Sweep < 0;
+            Ui.Field("Direction", "Which way the camera moves, as seen through it.");
+            var goLeft = Ui.Segments("direction", left ? 0 : 1, -1, ("Left", FontAwesomeIcon.ArrowLeft), ("Right", FontAwesomeIcon.ArrowRight)) == 0;
+            if (goLeft != left)
+                next = next with { Sweep = -next.Sweep };
+
+            var sweep = float.RadiansToDegrees(MathF.Abs(orbit.Sweep));
+            Ui.Field("How far round", "360\u00b0 is a full circle, which repeats without a jump.");
+            if (ImGui.SliderFloat("##sweep", ref sweep, float.RadiansToDegrees(Orbit.MinSweep), 360f, "%.0f\u00b0", ImGuiSliderFlags.AlwaysClamp))
+                next = next with { Sweep = MathF.CopySign(float.DegreesToRadians(sweep), next.Sweep) };
+
+            DrawTravelTime("How long the camera takes to go round.");
+        }
+
+        if (next != orbit)
+            editor.SetOrbit(next);
+    }
+
+    private void DrawCentreOrbit(string label, ButtonKind kind, string tip)
+    {
+        if (Ui.Button(label, FontAwesomeIcon.Crosshairs, kind, -1, "centre", tip, height: 36 * Ui.Scale))
+        {
+            try
+            {
+                // While looking through a path camera, the view isn't the user's own, so don't start from it.
+                store.CentreOrbit(editor.Riding ? null : CameraDriver.ReadPose());
+                orbitProblem = null;
+            }
+            catch (PathDataException exception)
+            {
+                orbitProblem = exception.Message;
+            }
+        }
+        if (orbitProblem != null)
+            ImGui.TextColored(Ui.Warning, orbitProblem);
     }
 
     private void DrawCameras()
@@ -207,7 +315,7 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
             {
                 var index = i;
                 var hover = editor.Path.Points[i].HoverSeconds;
-                var (clicked, move, delete) = Ui.ListRow(i, count, $"{i + 1}", Ui.ColorOf(editor.Camera), $"{editor.Compiled!.TimeAt(i):F1} s",
+                var (clicked, move, delete) = Ui.ListRow(i, count, $"{i + 1}", Ui.ColorOf(editor.Camera), $"{editor.CompiledPoints!.TimeAt(i):F1} s",
                     hover > 0 ? $"hovers {hover:F1} s" : "", editor.Selected == i);
                 if (clicked) edit = () => editor.Select(editor.Selected == index ? -1 : index);
                 if (move != 0) edit = () => editor.Move(index, move);
@@ -239,7 +347,7 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
         if (Ui.Button("Go to", FontAwesomeIcon.Crosshairs, width: half, tip: "Jumps the timeline to this point."))
         {
             editor.SetMode(PlayMode.Camera);
-            editor.Playback.Time = editor.Compiled!.TimeAt(editor.Selected);
+            editor.Playback.Time = editor.CompiledPoints!.TimeAt(editor.Selected);
         }
         ImGui.SameLine();
         if (Ui.Button("Use my view", FontAwesomeIcon.Camera, width: half, tip: "Moves this point to where your camera is now, facing the same way.",
@@ -301,15 +409,7 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
         using var card = Ui.Card("Timing");
         var path = editor.Path;
         if (path.ConstantSpeed)
-        {
-            Ui.Field("Travel time", "How long the camera spends moving along the whole path. Time spent hovering at points is added on top.");
-            var duration = path.Duration;
-            if (ImGui.DragFloat("##duration", ref duration, 0.1f, 0.5f, 600f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
-            {
-                path.Duration = duration;
-                editor.Changed();
-            }
-        }
+            DrawTravelTime("How long the camera spends moving along the whole path. Time spent hovering at points is added on top.");
 
         var constantSpeed = path.ConstantSpeed;
         if (Ui.Toggle("Constant speed", ref constantSpeed, "Turn this off to set the time between each point yourself."))
@@ -324,6 +424,17 @@ public sealed class EditorWindow(PathEditor editor, PathStore store, SavedPathsP
         if (Ui.Toggle("Join the ends", ref closed, "Links the last point back to the first. Needs at least three points.", enabled: path.Points.Count > 2))
         {
             path.Closed = closed;
+            editor.Changed();
+        }
+    }
+
+    private void DrawTravelTime(string tip)
+    {
+        Ui.Field("Travel time", tip);
+        var duration = editor.Path.Duration;
+        if (ImGui.DragFloat("##duration", ref duration, 0.1f, 0.5f, 600f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
+        {
+            editor.Path.Duration = duration;
             editor.Changed();
         }
     }

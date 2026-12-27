@@ -6,6 +6,9 @@ namespace Pathflow.Core;
 
 public enum HandleSide { In, Out }
 
+/// <summary>How a path is made: from points placed by hand, or as a circle around a character.</summary>
+public enum PathKind { Points, Orbit }
+
 /// <summary>One point on a path. Handles are offsets from <see cref="Position"/>.</summary>
 public sealed class PathPoint
 {
@@ -38,10 +41,23 @@ public sealed class PathPoint
     };
 }
 
-/// <summary>The editable path. Turn it into a <see cref="CompiledPath"/> to play or draw it.</summary>
+/// <summary>The editable path. Use <see cref="Compile"/> to play or draw it.</summary>
 public sealed class CameraPath
 {
+    /// <summary>Which of <see cref="Points"/> and <see cref="Orbit"/> is in use. The other is kept, so switching loses nothing.</summary>
+    public PathKind Kind { get; set; }
     public List<PathPoint> Points { get; } = [];
+
+    /// <summary>Null until the user has chosen a character to orbit.</summary>
+    public Orbit? Orbit { get; set; }
+
+    /// <summary>Whether there is anything here worth keeping, in use or not.</summary>
+    public bool HasContent => Points.Count > 0 || Orbit != null;
+
+    /// <summary>Measures whichever kind is in use. Null if there is nothing to play.</summary>
+    public ICompiledPath? Compile()
+        => Kind == PathKind.Orbit ? Orbit == null ? null : new CompiledOrbit(Orbit, Duration)
+            : Points.Count == 0 ? null : new CompiledPath(this);
 
     /// <summary>Joins the last point back to the first.</summary>
     public bool Closed { get; set; }

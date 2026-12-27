@@ -372,6 +372,55 @@ public class CoreTests
         Assert.False(projector.TryProjectLine(new(0, 0, 1), new(0, 0, 5), out _, out _));
     }
 
+    [Theory]
+    [InlineData(MathF.Tau, true)]
+    [InlineData(-MathF.PI / 2, false)]
+    public void Orbit_circles_the_character_and_always_looks_at_them(float sweep, bool closed)
+    {
+        var camera = new Project().Cameras[0];
+        camera.Path.Kind = PathKind.Orbit;
+        Assert.Null(camera.Compiled);
+
+        var orbit = new Orbit { Centre = new(10, 2, -5), Radius = 4, CameraHeight = 3, LookAtHeight = 1, StartAngle = 0.7f, Sweep = sweep };
+        camera.Path.Orbit = orbit;
+        camera.Path.Duration = 8;
+        camera.Changed();
+        var compiled = camera.Compiled!;
+        Assert.Equal((closed, 8f), (compiled.Closed, compiled.Duration));
+
+        for (var time = 0f; time <= 8f; time += 0.25f)
+        {
+            var pose = compiled.Evaluate(time);
+            Near(new(10, 5, -5), pose.Position with { X = 10, Z = -5 });
+            Assert.Equal(4f, Vector2.Distance(new(10, -5), new(pose.Position.X, pose.Position.Z)), 3);
+            Near(Vector3.Normalize(orbit.LookAt - pose.Position), pose.Forward);
+            Assert.Equal(0f, Vector3.Transform(Vector3.UnitX, pose.Rotation).Y, 3); // level
+        }
+
+        Assert.Equal(closed, Vector3.Distance(compiled.Evaluate(0).Position, compiled.Evaluate(8).Position) < 0.01f);
+
+        // A positive sweep moves to the camera's own right.
+        var start = compiled.Evaluate(0);
+        var step = compiled.Evaluate(0.1f).Position - start.Position;
+        Assert.Equal(sweep > 0, Vector3.Dot(step, Vector3.Transform(Vector3.UnitX, start.Rotation)) > 0);
+    }
+
+    [Fact]
+    public void Orbit_starts_from_the_users_view()
+    {
+        var wanted = new Orbit { Centre = new(1, 2, 3), Radius = 5, CameraHeight = 2.5f, LookAtHeight = 1.6f, StartAngle = -2, Fov = 0.5f };
+        var pose = wanted.At(0);
+        var result = new Orbit { Centre = wanted.Centre }.StartingFrom(pose).At(0);
+        Near(pose.Position, result.Position);
+        SameRotation(pose.Rotation, result.Rotation);
+        Assert.Equal(pose.Fov, result.Fov);
+
+        // Looking away from the character, or standing on top of them, still gives something usable.
+        var away = new Orbit().StartingFrom(new(new(0, 1, 5), new YawPitchRoll(MathF.PI, 0, 0).ToQuaternion(), 0.7f));
+        Near(new(0, 1.2f, 0), away.LookAt);
+        Assert.Equal(Orbit.MinRadius, new Orbit().StartingFrom(new(Vector3.Zero, Quaternion.Identity, 0.7f)).Radius);
+    }
+
     [Fact]
     public void Outline_follows_the_path()
     {

@@ -51,7 +51,7 @@ public sealed class PathStore
     public bool CanRestoreReplaced => replaced != null;
 
     /// <summary>True if the path was made in another zone, so it is probably nowhere near here.</summary>
-    public bool IsFromAnotherZone => territory != 0 && editor.Project.HasPoints && territory != clientState.TerritoryType;
+    public bool IsFromAnotherZone => territory != 0 && editor.Project.HasContent && territory != clientState.TerritoryType;
 
     /// <summary>Who a path would be placed around, in words for a button.</summary>
     public string CharacterLabel => targets.GPoseTarget == null ? "my character" : "my target";
@@ -62,6 +62,19 @@ public sealed class PathStore
         anchor = CurrentAnchor() ?? anchor;
         territory = clientState.TerritoryType;
         editor.Add(pose);
+    }
+
+    /// <summary>Centres the camera's orbit on a character. A new orbit starts from <paramref name="pose"/>, if there is one.</summary>
+    public void CentreOrbit(CameraPose? pose)
+    {
+        var character = CurrentAnchor() ?? throw new PathDataException("Couldn't find a character to orbit.");
+        var orbit = editor.Path.Orbit is { } current ? current with { Centre = character.Position }
+            : pose == null ? new Orbit { Centre = character.Position, StartAngle = character.Facing }
+            : new Orbit { Centre = character.Position }.StartingFrom(pose);
+
+        anchor = character;
+        territory = clientState.TerritoryType;
+        editor.SetOrbit(orbit);
     }
 
     public void Save(string name)
@@ -80,7 +93,7 @@ public sealed class PathStore
 
     public void LoadJson(string json, bool atCharacter) => Replace(PathDocument.FromJson(json), atCharacter);
 
-    public string? ToJson() => !editor.Project.HasPoints ? null : Current().ToJson();
+    public string? ToJson() => !editor.Project.HasContent ? null : Current().ToJson();
 
     public void MoveToCharacter()
     {
@@ -125,7 +138,7 @@ public sealed class PathStore
         {
             // It is still open in the editor, but no longer saved anywhere.
             SavedName = string.Empty;
-            HasUnsavedEdits = editor.Project.HasPoints;
+            HasUnsavedEdits = editor.Project.HasContent;
         }
     }
 
@@ -153,7 +166,7 @@ public sealed class PathStore
         autosavedRevision = editor.Revision;
         try
         {
-            if (!editor.Project.HasPoints)
+            if (!editor.Project.HasContent)
             {
                 File.Delete(autosaveFile);
                 return;
@@ -206,7 +219,7 @@ public sealed class PathStore
 
     private void KeepReplaced()
     {
-        if (HasUnsavedEdits && editor.Project.HasPoints)
+        if (HasUnsavedEdits && editor.Project.HasContent)
             replaced = Current();
     }
 

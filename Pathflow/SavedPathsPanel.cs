@@ -39,7 +39,7 @@ public sealed class SavedPathsPanel(PathEditor editor, PathStore store, IPluginL
     private void DrawCurrent()
     {
         using var card = Ui.Card("The path you're editing");
-        if (!editor.Project.HasPoints)
+        if (!editor.Project.HasContent)
         {
             Ui.Note("Nothing yet. Make a path in the Edit tab, or open a saved one below.");
             return;
@@ -175,7 +175,7 @@ public sealed class SavedPathsPanel(PathEditor editor, PathStore store, IPluginL
     {
         using var card = Ui.Card("Share with friends");
         if (Ui.Button("Copy my path", FontAwesomeIcon.Copy, tip: "Copies the path you're editing as text, ready to paste into a message.",
-                enabled: editor.Project.HasPoints)
+                enabled: editor.Project.HasContent)
             && store.ToJson() is { } json)
         {
             ImGui.SetClipboardText(json);

@@ -5,11 +5,23 @@ using System.Numerics;
 
 namespace Pathflow.Core;
 
+/// <summary>A path that can be sampled by time.</summary>
+public interface ICompiledPath
+{
+    /// <summary>Whether the end joins up with the start.</summary>
+    bool Closed { get; }
+    float Duration { get; }
+    CameraPose Evaluate(float time);
+
+    /// <summary>Points along the route, for drawing it.</summary>
+    IEnumerable<Vector3> Outline();
+}
+
 /// <summary>
-/// A snapshot of a <see cref="CameraPath"/>, measured so it can be sampled by time. Cheap enough to rebuild
+/// A snapshot of the points of a <see cref="CameraPath"/>, measured so it can be sampled by time. Cheap enough to rebuild
 /// on every edit.
 /// </summary>
-public sealed class CompiledPath
+public sealed class CompiledPath : ICompiledPath
 {
     private const int SamplesPerSegment = 64;
     private const float MinimumSeconds = 0.05f;

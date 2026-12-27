@@ -7,7 +7,7 @@ namespace Pathflow.Core;
 /// <summary>A named camera with its own path.</summary>
 public sealed class PathCamera(string name, int color)
 {
-    private CompiledPath? compiled;
+    private ICompiledPath? compiled;
 
     public string Name { get; set; } = name;
 
@@ -15,8 +15,8 @@ public sealed class PathCamera(string name, int color)
     public int Color { get; } = color;
     public CameraPath Path { get; init; } = new();
 
-    /// <summary>The measured path, rebuilt after an edit. Null while there are no points.</summary>
-    public CompiledPath? Compiled => Path.Points.Count == 0 ? null : compiled ??= new CompiledPath(Path);
+    /// <summary>The measured path, rebuilt after an edit. Null while there is nothing to play.</summary>
+    public ICompiledPath? Compiled => compiled ??= Path.Compile();
 
     /// <summary>Call after any edit to <see cref="Path"/>.</summary>
     public void Changed() => compiled = null;
@@ -73,7 +73,7 @@ public sealed class Project
     public List<PathCamera> Cameras { get; init; } = [new("Camera 1", 0)];
     public List<Shot> Shots { get; init; } = [];
 
-    public bool HasPoints => Cameras.Any(c => c.Path.Points.Count > 0);
+    public bool HasContent => Cameras.Any(c => c.Path.HasContent);
     public float ShotsDuration => Shots.Sum(s => s.Seconds);
 
     public PathCamera AddCamera()
